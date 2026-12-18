@@ -201,3 +201,17 @@ func TestEndAnotherDevice(t *testing.T) {
 		}
 	})
 }
+
+func TestActiveUntilTheSessionEnds(t *testing.T) {
+	login(t, func(t *testing.T, auth Auth, _ accounts, tokens Tokens) {
+		session, _ := auth.Authenticate(t.Context(), tokens.Access)
+		next, _ := refresh(t, auth, tokens)
+
+		for _, want := range []bool{true, false} {
+			if active, err := auth.Active(t.Context(), session); err != nil || active != want {
+				t.Errorf("active = %v, %v, want %v", active, err, want)
+			}
+			auth.LogOut(t.Context(), next.Refresh)
+		}
+	})
+}

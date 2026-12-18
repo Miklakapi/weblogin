@@ -89,6 +89,21 @@ func (a Auth) Authenticate(ctx context.Context, access string) (Session, error) 
 	return session, nil
 }
 
+// Active tells whether the session has not ended since it was authenticated, for
+// answers that last long, such as a stream of events.
+func (a Auth) Active(ctx context.Context, session Session) (bool, error) {
+	now, err := a.store.Session(ctx, session.ID)
+	if errors.Is(err, ErrNoSession) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	stamp, err := a.accounts.Stamp(ctx, now.UserID)
+
+	return err == nil && live(now, stamp), err
+}
+
 // Refresh trades the refresh token for a new pair, and the old pair stops working.
 func (a Auth) Refresh(ctx context.Context, refresh string, client Client) (Tokens, error) {
 	session, used, err := a.find(ctx, refresh)

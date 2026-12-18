@@ -1,0 +1,117 @@
+package weblogin
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+const goodLogin = `{"username":"kacper","password":"secret"}`
+
+func newServer(t *testing.T) *httptest.Server {
+	web, err := NewWeb("app", New(newStore(t), accounts{"kacper": "secret"}, Lifetimes{}), Config{LoginAttempts: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mux := http.NewServeMux()
+	web.Routes(mux)
+	web.DeviceRoutes(mux)
+
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+
+	return server
+}
+
+// browser keeps its own cookies.
+type browser struct {
+	t      *testing.T
+	url    string
+	client http.Client
+}
+
+func newBrowser(t *testing.T, server *httptest.Server) browser {
+	jar, _ := cookiejar.New(nil) // It never fails without options.
+	return browser{t: t, url: server.URL, client: http.Client{Jar: jar}}
+}
+
+func (b browser) do(method, path, body string) (status int, answer string) {
+	request, _ := http.NewRequestWithContext(b.t.Context(), method, b.url+path, strings.NewReader(body))
+
+	response, err := b.client.Do(request)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	defer response.Body.Close()
+	read, _ := io.ReadAll(response.Body)
+
+	return response.StatusCode, string(read)
+}
+
+func (b browser) expect(status int, method, path, body string) {
+	b.t.Helper()
+
+	if got, answer := b.do(method, path, body); got != status {
+		b.t.Errorf("%s %s: %d %s, want %d", method, path, got, answer, status)
+	}
+}
+
+func TestLogInRefreshAndLogOut(t *testing.T) {
+	b := newBrowser(t, newServer(t))
+
+	b.expect(http.StatusUnauthorized, "GET", "/api/session", "")
+	b.expect(http.StatusNoContent, "POST", "/api/login", goodLogin)
+	b.expect(http.StatusNoContent, "GET", "/api/session", "")
+	b.expect(http.StatusNoContent, "POST", "/api/refresh", "")
+	b.expect(http.StatusNoContent, "GET", "/api/session", "")
+	b.expect(http.StatusNoContent, "POST", "/api/logout", "")
+	b.expect(http.StatusUnauthorized, "GET", "/api/session", "")
+}
+
+func TestWrongPasswordsBlock(t *testing.T) {
+	b := newBrowser(t, newServer(t))
+	wrong := `{"username":"kacper","password":"guess"}`
+
+	b.expect(http.StatusUnauthorized, "POST", "/api/login", wrong)
+	b.expect(http.StatusTooManyRequests, "POST", "/api/login", wrong)
+	b.expect(http.StatusTooManyRequests, "POST", "/api/login", goodLogin)
+}
+
+func TestOtherPagesCannotPost(t *testing.T) {
+	server := newServer(t)
+
+	request := httptest.NewRequest("POST", "/api/logout", nil)
+	request.Header.Set("Sec-Fetch-Site", "cross-site")
+	response := httptest.NewRecorder()
+	server.Config.Handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusForbidden {
+		t.Errorf("got %d", response.Code)
+	}
+}
+
+func TestLogOutAnotherDevice(t *testing.T) {
+	server := newServer(t)
+	laptop, phone := newBrowser(t, server), newBrowser(t, server)
+	laptop.expect(http.StatusNoContent, "POST", "/api/login", goodLogin)
+	phone.expect(http.StatusNoContent, "POST", "/api/login", goodLogin)
+
+	_, answer := laptop.do("GET", "/api/sessions", "")
+	var devices []device
+	if err := json.Unmarshal([]byte(answer), &devices); err != nil || len(devices) != 2 {
+		t.Fatalf("devices: %s, %v", answer, err)
+	}
+	for _, d := range devices {
+		if !d.Current {
+			laptop.expect(http.StatusNoContent, "DELETE", "/api/sessions/"+d.ID, "")
+		}
+	}
+
+	laptop.expect(http.StatusNoContent, "GET", "/api/session", "")
+	phone.expect(http.StatusUnauthorized, "GET", "/api/session", "")
+}
