@@ -20,7 +20,7 @@ func (web Web) refreshCookie() cookie {
 
 // read is empty when the browser has not sent the cookie.
 func (c cookie) read(r *http.Request) string {
-	sent, err := r.Cookie(c.name)
+	sent, err := r.Cookie(c.nameFor(r))
 	if err != nil {
 		return ""
 	}
@@ -40,12 +40,26 @@ func (c cookie) remove(w http.ResponseWriter, r *http.Request) {
 // when the browser came over HTTPS.
 func (c cookie) write(w http.ResponseWriter, r *http.Request, value string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{
-		Name:     c.name,
+		Name:     c.nameFor(r),
 		Value:    value,
 		Path:     c.path,
 		MaxAge:   maxAge,
 		HttpOnly: true,
 		SameSite: http.SameSiteStrictMode,
-		Secure:   r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
+		Secure:   overHTTPS(r),
 	})
+}
+
+// Over HTTPS a __Host- cookie can only be set by this very host, so another
+// subdomain cannot plant one. Browsers allow the prefix only with the path "/".
+func (c cookie) nameFor(r *http.Request) string {
+	if c.path == "/" && overHTTPS(r) {
+		return "__Host-" + c.name
+	}
+
+	return c.name
+}
+
+func overHTTPS(r *http.Request) bool {
+	return r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"
 }

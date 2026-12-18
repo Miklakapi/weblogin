@@ -73,6 +73,38 @@ func TestLogInRefreshAndLogOut(t *testing.T) {
 	b.expect(http.StatusUnauthorized, "GET", "/api/session", "")
 }
 
+func TestCookieNames(t *testing.T) {
+	server := newServer(t)
+
+	for proto, want := range map[string]string{"http": "app_access app_refresh", "https": "__Host-app_access app_refresh"} {
+		request := httptest.NewRequest("POST", "/api/login", strings.NewReader(goodLogin))
+		request.Header.Set("X-Forwarded-Proto", proto)
+		response := httptest.NewRecorder()
+		server.Config.Handler.ServeHTTP(response, request)
+
+		var names []string
+		for _, c := range response.Result().Cookies() {
+			names = append(names, c.Name)
+		}
+		if got := strings.Join(names, " "); got != want {
+			t.Errorf("over %s: %s", proto, got)
+		}
+
+		// The same request is let in with the cookies it got.
+		next := httptest.NewRequest("GET", "/api/session", nil)
+		next.Header.Set("X-Forwarded-Proto", proto)
+		for _, c := range response.Result().Cookies() {
+			next.AddCookie(c)
+		}
+		response = httptest.NewRecorder()
+		server.Config.Handler.ServeHTTP(response, next)
+
+		if response.Code != http.StatusNoContent {
+			t.Errorf("over %s: %d", proto, response.Code)
+		}
+	}
+}
+
 func TestScriptIsServed(t *testing.T) {
 	b := newBrowser(t, newServer(t))
 

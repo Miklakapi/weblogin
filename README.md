@@ -135,6 +135,8 @@ How long a login lasts is set in `Lifetimes`:
 
 ## Good to know
 
+- Give every application its own hostname and use HTTPS. Browsers send cookies to every port of a
+  host, so another service on the same one would get the tokens.
 - The endpoints of the library refuse requests made by other sites. Protect your own with
   `http.NewCrossOriginProtection`.
 - For long answers, such as a stream of events, check `auth.Active` from time to time.
