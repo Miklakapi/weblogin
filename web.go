@@ -82,11 +82,13 @@ func (web Web) Start(w http.ResponseWriter, r *http.Request, userID string) {
 
 // Verify runs a check of a password behind the guard. When it does not pass, it
 // answers itself, with the status given for a wrong one.
-func (web Web) Verify(w http.ResponseWriter, r *http.Request, wrong int, check func() bool) bool {
+func (web Web) Verify(w http.ResponseWriter, r *http.Request, wrong int, check func() (bool, error)) bool {
 	address := ClientAddress(r, web.proxies)
 
-	ok, blocked := web.guard.Try(address, check)
+	ok, blocked, err := web.guard.Try(address, check)
 	switch {
+	case err != nil:
+		refuse(w, err)
 	case blocked > 0:
 		http.Error(w, fmt.Sprintf("too many failed logins, try again in %.0f minutes", math.Ceil(blocked.Minutes())), http.StatusTooManyRequests)
 	case !ok:
@@ -104,18 +106,11 @@ func (web Web) logIn(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var userID string
-	var failed error
-	passed := web.Verify(w, r, http.StatusUnauthorized, func() (ok bool) {
-		userID, ok, failed = web.auth.accounts.Check(r.Context(), given.Username, given.Password)
-		// A broken check is not a wrong password, so it passes here and fails below.
-		return ok || failed != nil
+	passed := web.Verify(w, r, http.StatusUnauthorized, func() (ok bool, err error) {
+		userID, ok, err = web.auth.accounts.Check(r.Context(), given.Username, given.Password)
+		return ok, err
 	})
-
-	switch {
-	case !passed:
-	case failed != nil:
-		refuse(w, failed)
-	default:
+	if passed {
 		web.Start(w, r, userID)
 	}
 }

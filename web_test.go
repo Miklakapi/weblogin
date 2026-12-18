@@ -90,6 +90,15 @@ func TestWrongPasswordsBlock(t *testing.T) {
 	b.expect(http.StatusTooManyRequests, "POST", "/api/login", goodLogin)
 }
 
+func TestBrokenCheckForgivesNothing(t *testing.T) {
+	b := newBrowser(t, newServer(t))
+	wrong := `{"username":"kacper","password":"guess"}`
+
+	b.expect(http.StatusUnauthorized, "POST", "/api/login", wrong)
+	b.expect(http.StatusInternalServerError, "POST", "/api/login", `{"username":"broken"}`)
+	b.expect(http.StatusTooManyRequests, "POST", "/api/login", wrong)
+}
+
 func TestOtherPagesCannotPost(t *testing.T) {
 	server := newServer(t)
 

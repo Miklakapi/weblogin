@@ -41,19 +41,20 @@ func NewGuard(attempts int, blockFor time.Duration) *Guard {
 }
 
 // Try runs the check of a password or a token, unless the address is blocked.
-// Who was wrong waits a moment, and nobody else with them.
-func (g *Guard) Try(address netip.Addr, check func() bool) (ok bool, blocked time.Duration) {
-	ok, blocked, wrong := g.count(network(address), check)
+// Who was wrong waits a moment, and nobody else with them. A check that fails with
+// an error has told nothing, so it neither counts nor forgives.
+func (g *Guard) Try(address netip.Addr, check func() (bool, error)) (ok bool, blocked time.Duration, err error) {
+	ok, blocked, wrong, err := g.count(network(address), check)
 	if wrong {
 		time.Sleep(retryDelay)
 	}
 
-	return ok, blocked
+	return ok, blocked, err
 }
 
 // count checks one at a time, so parallel requests cannot get more tries than the
 // limit allows.
-func (g *Guard) count(from netip.Prefix, check func() bool) (ok bool, blocked time.Duration, wrong bool) {
+func (g *Guard) count(from netip.Prefix, check func() (bool, error)) (ok bool, blocked time.Duration, wrong bool, err error) {
 	g.lock.Lock()
 	defer g.lock.Unlock()
 
@@ -61,21 +62,24 @@ func (g *Guard) count(from netip.Prefix, check func() bool) (ok bool, blocked ti
 
 	failed := g.failures[from]
 	if g.reached(failed.count) {
-		return false, time.Until(failed.last.Add(g.blockFor)), false
+		return false, time.Until(failed.last.Add(g.blockFor)), false, nil
 	}
 
-	if check() {
+	switch ok, err = check(); {
+	case err != nil:
+		return false, 0, false, err
+	case ok:
 		delete(g.failures, from)
-		return true, 0, false
+		return true, 0, false, nil
 	}
 
 	g.failures[from] = failures{count: failed.count + 1, last: time.Now()}
 	if g.reached(failed.count + 1) {
 		// Logged once, however long the address keeps trying.
 		slog.Warn("address blocked", "address", from, "for", g.blockFor)
-		return false, g.blockFor, true
+		return false, g.blockFor, true, nil
 	}
-	return false, 0, true
+	return false, 0, true, nil
 }
 
 func (g *Guard) reached(count int) bool {

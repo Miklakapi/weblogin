@@ -18,6 +18,9 @@ var firefox = Client{Address: "192.0.2.1", UserAgent: "Firefox"}
 type accounts map[string]string
 
 func (a accounts) Check(_ context.Context, username, password string) (string, bool, error) {
+	if username == "broken" {
+		return "", false, errors.New("the database is gone")
+	}
 	return username, a[username] == password, nil
 }
 

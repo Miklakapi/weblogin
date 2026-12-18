@@ -14,8 +14,8 @@ var (
 	other   = netip.MustParseAddr("192.168.1.6")
 )
 
-func right() bool { return true }
-func wrong() bool { return false }
+func right() (bool, error) { return true, nil }
+func wrong() (bool, error) { return false, nil }
 
 func TestGuardBlocksForAWhile(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -23,27 +23,27 @@ func TestGuardBlocksForAWhile(t *testing.T) {
 
 		g.Try(someone, wrong)
 		g.Try(someone, wrong)
-		if ok, _ := g.Try(someone, right); !ok {
+		if ok, _, _ := g.Try(someone, right); !ok {
 			t.Fatal("blocked below the limit")
 		}
 
 		// A good login started the count again.
 		g.Try(someone, wrong)
 		g.Try(someone, wrong)
-		if _, blocked := g.Try(someone, wrong); blocked != time.Hour {
+		if _, blocked, _ := g.Try(someone, wrong); blocked != time.Hour {
 			t.Errorf("third failure: blocked = %v", blocked)
 		}
 
 		time.Sleep(20*time.Minute - retryDelay)
-		if ok, blocked := g.Try(someone, right); ok || blocked != 40*time.Minute {
+		if ok, blocked, _ := g.Try(someone, right); ok || blocked != 40*time.Minute {
 			t.Errorf("while blocked: %v, %v", ok, blocked)
 		}
-		if ok, _ := g.Try(other, right); !ok {
+		if ok, _, _ := g.Try(other, right); !ok {
 			t.Error("another address is blocked")
 		}
 
 		time.Sleep(40 * time.Minute)
-		if ok, _ := g.Try(someone, right); !ok {
+		if ok, _, _ := g.Try(someone, right); !ok {
 			t.Error("still blocked after the time")
 		}
 	})
@@ -54,7 +54,7 @@ func TestGuardWithoutLimit(t *testing.T) {
 		g := NewGuard(-1, time.Hour)
 
 		for range 20 {
-			if _, blocked := g.Try(someone, wrong); blocked != 0 {
+			if _, blocked, _ := g.Try(someone, wrong); blocked != 0 {
 				t.Fatalf("blocked = %v", blocked)
 			}
 		}
@@ -75,7 +75,7 @@ func TestGuardBlocksNetworks(t *testing.T) {
 			g := NewGuard(1, time.Hour)
 			g.Try(netip.MustParseAddr(test.first), wrong)
 
-			if ok, _ := g.Try(netip.MustParseAddr(test.second), right); ok == test.together {
+			if ok, _, _ := g.Try(netip.MustParseAddr(test.second), right); ok == test.together {
 				t.Errorf("%+v: let in = %v", test, ok)
 			}
 		})
@@ -90,9 +90,9 @@ func TestParallelTriesKeepTheLimit(t *testing.T) {
 		var tries sync.WaitGroup
 		for range 50 {
 			tries.Go(func() {
-				g.Try(someone, func() bool {
+				g.Try(someone, func() (bool, error) {
 					checked.Add(1)
-					return false
+					return wrong()
 				})
 			})
 		}
