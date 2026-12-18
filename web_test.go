@@ -73,6 +73,14 @@ func TestLogInRefreshAndLogOut(t *testing.T) {
 	b.expect(http.StatusUnauthorized, "GET", "/api/session", "")
 }
 
+func TestScriptIsServed(t *testing.T) {
+	b := newBrowser(t, newServer(t))
+
+	if status, answer := b.do("GET", "/api.js", ""); status != http.StatusOK || !strings.Contains(answer, "export async function request") {
+		t.Errorf("got %d %s", status, answer)
+	}
+}
+
 func TestWrongPasswordsBlock(t *testing.T) {
 	b := newBrowser(t, newServer(t))
 	wrong := `{"username":"kacper","password":"guess"}`

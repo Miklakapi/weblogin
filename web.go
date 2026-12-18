@@ -1,6 +1,7 @@
 package weblogin
 
 import (
+	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,11 @@ import (
 )
 
 const maxLoginBody = 4096
+
+// The half of the login that runs in the page.
+//
+//go:embed api.js
+var script embed.FS
 
 // Handler answers a request of somebody who is logged in.
 type Handler func(http.ResponseWriter, *http.Request, Session)
@@ -36,6 +42,9 @@ func NewWeb(name string, auth Auth, cfg Config) (Web, error) {
 
 // Routes adds what every application needs: logging in and out.
 func (web Web) Routes(mux *http.ServeMux) {
+	handle(mux, "GET /api.js", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFileFS(w, r, script, "api.js")
+	})
 	handle(mux, "POST /api/login", web.logIn)
 	handle(mux, "POST /api/refresh", web.refresh)
 	handle(mux, "POST /api/logout", web.logOut)
