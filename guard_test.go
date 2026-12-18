@@ -102,6 +102,44 @@ func TestParallelTriesKeepTheLimit(t *testing.T) {
 	})
 }
 
+func TestSlowCheckHoldsUpOnlyItsAddress(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := NewGuard(5, time.Hour)
+
+		go g.Try(someone, func() (bool, error) {
+			time.Sleep(time.Minute)
+			return right()
+		})
+		synctest.Wait()
+
+		start := time.Now()
+		g.Try(other, right)
+
+		if waited := time.Since(start); waited != 0 {
+			t.Errorf("waited %v behind another address", waited)
+		}
+		time.Sleep(time.Minute) // Lets the slow one finish.
+	})
+}
+
+func TestOnlyFailuresAreRemembered(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := NewGuard(5, time.Hour)
+
+		g.Try(someone, right)
+		g.Try(other, wrong)
+		if len(g.sources) != 1 {
+			t.Errorf("remembers %d addresses", len(g.sources))
+		}
+
+		time.Sleep(time.Hour)
+		g.Try(someone, right)
+		if len(g.sources) != 0 {
+			t.Errorf("still remembers %d addresses", len(g.sources))
+		}
+	})
+}
+
 func TestOnlyTheWrongOneWaits(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		g := NewGuard(5, time.Hour)
