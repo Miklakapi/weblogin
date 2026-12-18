@@ -44,7 +44,8 @@ func (a accounts) Stamp(ctx context.Context, userID string) ([]byte, error) {
 }
 ```
 
-Then add the login to the server:
+Then add the login to the server. Open SQLite with a busy timeout, or requests made at once fail.
+With `modernc.org/sqlite` that is `sql.Open("sqlite", "file:app.db?_pragma=busy_timeout(5000)")`.
 
 ```go
 store, err := weblogin.NewSQLite(db)
