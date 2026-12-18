@@ -89,9 +89,8 @@ func (web Web) Verify(w http.ResponseWriter, r *http.Request, wrong int, check f
 }
 
 func (web Web) logIn(w http.ResponseWriter, r *http.Request) {
-	var given struct{ Username, Password string }
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxLoginBody)).Decode(&given); err != nil {
-		http.Error(w, "invalid request", http.StatusBadRequest)
+	given, ok := credentialsOf(w, r)
+	if !ok {
 		return
 	}
 
@@ -110,6 +109,18 @@ func (web Web) logIn(w http.ResponseWriter, r *http.Request) {
 	default:
 		web.Start(w, r, userID)
 	}
+}
+
+type credentials struct{ Username, Password string }
+
+// credentialsOf reads them from the request, and answers itself when it cannot.
+func credentialsOf(w http.ResponseWriter, r *http.Request) (given credentials, ok bool) {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxLoginBody)).Decode(&given); err != nil {
+		http.Error(w, "invalid request", http.StatusBadRequest)
+		return given, false
+	}
+
+	return given, true
 }
 
 func (web Web) refresh(w http.ResponseWriter, r *http.Request) {
@@ -195,12 +206,17 @@ func done(w http.ResponseWriter, err error) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// refuse answers with the reason when the client can do something about it.
 func refuse(w http.ResponseWriter, err error) {
-	if errors.Is(err, ErrLoginRequired) {
+	switch {
+	case errors.Is(err, ErrLoginRequired):
 		http.Error(w, err.Error(), http.StatusUnauthorized)
-		return
+	case errors.Is(err, ErrPasswordSet):
+		http.Error(w, err.Error(), http.StatusConflict)
+	case errors.Is(err, ErrPasswordTooShort), errors.Is(err, ErrPasswordTooLong):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	default:
+		slog.Error("login failed", "error", err)
+		http.Error(w, "login failed", http.StatusInternalServerError)
 	}
-
-	slog.Error("login failed", "error", err)
-	http.Error(w, "login failed", http.StatusInternalServerError)
 }
