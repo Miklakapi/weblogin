@@ -122,6 +122,7 @@ For a change of password there are also:
 
 Behind a reverse proxy set `trusted_proxies`. Without it everybody has the address of the proxy,
 so one person's wrong passwords block all. IPv6 addresses are blocked by their `/64` network.
+Wrong passwords are forgotten `block_for` after the last one, a good login does not reset them.
 
 How long a login lasts is set in `Lifetimes`:
 

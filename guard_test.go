@@ -27,9 +27,7 @@ func TestGuardBlocksForAWhile(t *testing.T) {
 			t.Fatal("blocked below the limit")
 		}
 
-		// A good login started the count again.
-		g.Try(someone, wrong)
-		g.Try(someone, wrong)
+		// A good login forgives nothing, or an own account would reset the count.
 		if _, blocked, _ := g.Try(someone, wrong); blocked != time.Hour {
 			t.Errorf("third failure: blocked = %v", blocked)
 		}

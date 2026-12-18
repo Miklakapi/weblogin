@@ -65,12 +65,11 @@ func (g *Guard) count(from netip.Prefix, check func() (bool, error)) (ok bool, b
 		return false, time.Until(failed.last.Add(g.blockFor)), false, nil
 	}
 
-	switch ok, err = check(); {
-	case err != nil:
-		return false, 0, false, err
-	case ok:
-		delete(g.failures, from)
-		return true, 0, false, nil
+	// A good one does not reset the count, or whoever has an account could guess
+	// the password of another one between logins to their own.
+	ok, err = check()
+	if err != nil || ok {
+		return ok && err == nil, 0, false, err
 	}
 
 	g.failures[from] = failures{count: failed.count + 1, last: time.Now()}
