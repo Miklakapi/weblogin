@@ -12,7 +12,7 @@ import (
 //go:embed schema.sql
 var schema string
 
-const selectSessions = `SELECT id, user_id, stamp, access, refresh, address, user_agent, created, refreshed, expires FROM weblogin_sessions `
+const selectSessions = `SELECT id, user_id, stamp, access, refresh, previous, address, user_agent, created, refreshed, expires FROM weblogin_sessions `
 
 // SQLite keeps the sessions in the database of the application.
 type SQLite struct {
@@ -22,11 +22,27 @@ type SQLite struct {
 // NewSQLite creates its tables when they are missing. The application opens the
 // database, with the driver it likes.
 func NewSQLite(db *sql.DB) (SQLite, error) {
-	if _, err := db.Exec(schema); err != nil {
+	if err := prepare(db); err != nil {
 		return SQLite{}, fmt.Errorf("weblogin: %w", err)
 	}
 
 	return SQLite{db: db}, nil
+}
+
+// prepare also adds the columns that tables from older versions lack.
+func prepare(db *sql.DB) error {
+	if _, err := db.Exec(schema); err != nil {
+		return err
+	}
+
+	var hasPrevious bool
+	err := db.QueryRow(`SELECT COUNT(*) > 0 FROM pragma_table_info('weblogin_sessions') WHERE name = 'previous'`).Scan(&hasPrevious)
+	if err != nil || hasPrevious {
+		return err
+	}
+
+	_, err = db.Exec(`ALTER TABLE weblogin_sessions ADD COLUMN previous BLOB`)
+	return err
 }
 
 func (s SQLite) Add(ctx context.Context, session Session) error {
@@ -34,8 +50,10 @@ func (s SQLite) Add(ctx context.Context, session Session) error {
 		return err
 	}
 
-	_, err := s.db.ExecContext(ctx, `INSERT INTO weblogin_sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		session.ID, session.UserID, session.Stamp, session.Access, session.Refresh, session.Address, session.UserAgent,
+	_, err := s.db.ExecContext(ctx, `INSERT INTO weblogin_sessions
+		(id, user_id, stamp, access, refresh, previous, address, user_agent, created, refreshed, expires)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		session.ID, session.UserID, session.Stamp, session.Access, session.Refresh, session.Previous, session.Address, session.UserAgent,
 		session.Created.Unix(), session.Refreshed.Unix(), session.Expires.Unix())
 
 	return err
@@ -71,9 +89,9 @@ func (s SQLite) Sessions(ctx context.Context, userID string) ([]Session, error) 
 
 func (s SQLite) Rotate(ctx context.Context, session Session, used []byte) (bool, error) {
 	result, err := s.db.ExecContext(ctx, `
-		UPDATE weblogin_sessions SET access = ?, refresh = ?, address = ?, user_agent = ?, refreshed = ?, expires = ?
+		UPDATE weblogin_sessions SET access = ?, refresh = ?, previous = ?, address = ?, user_agent = ?, refreshed = ?, expires = ?
 		WHERE id = ? AND refresh = ?`,
-		session.Access, session.Refresh, session.Address, session.UserAgent, session.Refreshed.Unix(), session.Expires.Unix(),
+		session.Access, session.Refresh, session.Previous, session.Address, session.UserAgent, session.Refreshed.Unix(), session.Expires.Unix(),
 		session.ID, used)
 	if err != nil {
 		return false, err
@@ -97,7 +115,7 @@ func scanSession(row interface{ Scan(...any) error }) (Session, error) {
 	var session Session
 	var created, refreshed, expires int64
 
-	err := row.Scan(&session.ID, &session.UserID, &session.Stamp, &session.Access, &session.Refresh,
+	err := row.Scan(&session.ID, &session.UserID, &session.Stamp, &session.Access, &session.Refresh, &session.Previous,
 		&session.Address, &session.UserAgent, &created, &refreshed, &expires)
 
 	session.Created = time.Unix(created, 0)

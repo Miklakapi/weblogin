@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS weblogin_sessions (
     stamp      BLOB    NOT NULL,
     access     BLOB    NOT NULL,
     refresh    BLOB    NOT NULL,
+    previous   BLOB,
     address    TEXT    NOT NULL,
     user_agent TEXT    NOT NULL,
     created    INTEGER NOT NULL, -- Times are Unix seconds.

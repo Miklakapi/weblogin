@@ -15,8 +15,9 @@ type Session struct {
 	UserID string
 	Stamp  []byte // Of the account when it logged in.
 
-	Access  []byte
-	Refresh []byte
+	Access   []byte
+	Refresh  []byte
+	Previous []byte // The refresh token before the last rotation. Empty until the first.
 
 	Address   string
 	UserAgent string
