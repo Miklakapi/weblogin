@@ -111,7 +111,7 @@ func (a Auth) Refresh(ctx context.Context, refresh string, client Client) (Token
 		return Tokens{}, err
 	}
 	if !same(used, session.Refresh) {
-		return Tokens{}, a.refuseUsed(ctx, session)
+		return Tokens{}, a.refuseUsed(ctx, session, used)
 	}
 
 	next, tokens := a.issue(session, client, time.Now())
@@ -179,6 +179,7 @@ func (a Auth) issue(session Session, client Client, now time.Time) (Session, Tok
 		RefreshExpires: session.Expires,
 	}
 	session.Access = digest([]byte(tokens.Access))
+	session.Previous = session.Refresh
 	session.Refresh = digest([]byte(tokens.Refresh))
 
 	return session, tokens
@@ -210,10 +211,11 @@ func (a Auth) find(ctx context.Context, token string) (Session, []byte, error) {
 	return session, digest([]byte(token)), nil
 }
 
-// A refresh token used again long after was copied by somebody. It is not known
-// who has the newer one, so nobody keeps the session.
-func (a Auth) refuseUsed(ctx context.Context, session Session) error {
-	if time.Since(session.Refreshed) < grace {
+// The previous refresh token, used again long after, was copied by somebody. It is
+// not known who has the newer one, so nobody keeps the session. Any other token is
+// only refused: it may be an older one, or made up by somebody who knows the ID.
+func (a Auth) refuseUsed(ctx context.Context, session Session, used []byte) error {
+	if !same(used, session.Previous) || time.Since(session.Refreshed) < grace {
 		return ErrLoginRequired
 	}
 

@@ -107,8 +107,9 @@ For a change of password there are also:
 
 - The tokens are random. The database keeps only their hashes.
 - A refresh replaces both tokens, and the old ones stop working.
-- A refresh token used again ends the session, because somebody has copied it. In the first
-  10 seconds it is only refused, as two tabs may refresh at once.
+- The previous refresh token used again ends the session, because somebody has copied it. In
+  the first 10 seconds it is only refused, as two tabs may refresh at once. Any other token
+  that does not fit is only refused.
 - A new password, or none, ends every session of the user.
 
 ## Configuration

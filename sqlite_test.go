@@ -121,3 +121,32 @@ func TestExpiredSessionsAreRemoved(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 }
+
+func TestTableOfAnOlderVersionGetsTheNewColumn(t *testing.T) {
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "old.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+
+	_, err = db.Exec(`CREATE TABLE weblogin_sessions (
+		id TEXT PRIMARY KEY, user_id TEXT NOT NULL, stamp BLOB NOT NULL, access BLOB NOT NULL, refresh BLOB NOT NULL,
+		address TEXT NOT NULL, user_agent TEXT NOT NULL, created INTEGER NOT NULL, refreshed INTEGER NOT NULL, expires INTEGER NOT NULL)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`INSERT INTO weblogin_sessions VALUES ('old', 'kacper', 'stamp', 'access', 'refresh', '192.0.2.1', 'Firefox', 1, 1, 2)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for range 2 { // The second time finds the column already there.
+		store, err := NewSQLite(db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := store.Session(t.Context(), "old"); err != nil || len(got.Previous) != 0 {
+			t.Fatalf("got %+v, %v", got, err)
+		}
+	}
+}

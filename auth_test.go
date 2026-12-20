@@ -118,6 +118,36 @@ func TestUsedRefreshTokenEndsTheSession(t *testing.T) {
 	})
 }
 
+func TestOlderRefreshTokenOnlyRefused(t *testing.T) {
+	login(t, func(t *testing.T, auth Auth, _ accounts, first Tokens) {
+		second, _ := refresh(t, auth, first)
+		time.Sleep(grace)
+		third, _ := refresh(t, auth, second)
+
+		if _, ok := refresh(t, auth, first); ok {
+			t.Error("the older token works")
+		}
+		if !loggedIn(t, auth, third) {
+			t.Error("the session ended")
+		}
+	})
+}
+
+func TestMadeUpRefreshTokenDoesNotEndTheSession(t *testing.T) {
+	login(t, func(t *testing.T, auth Auth, _ accounts, tokens Tokens) {
+		next, _ := refresh(t, auth, tokens)
+		time.Sleep(grace)
+
+		id, _ := sessionID(tokens.Refresh)
+		if _, ok := refresh(t, auth, Tokens{Refresh: id + ".made-up"}); ok {
+			t.Error("the made up token works")
+		}
+		if !loggedIn(t, auth, next) {
+			t.Error("the session ended")
+		}
+	})
+}
+
 func TestParallelRefreshWorksOnce(t *testing.T) {
 	login(t, func(t *testing.T, auth Auth, _ accounts, tokens Tokens) {
 		var refreshed atomic.Int32
