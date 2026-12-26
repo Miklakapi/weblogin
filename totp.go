@@ -100,6 +100,7 @@ func (a Auth) EnableTOTP(ctx context.Context, userID, code, keep string) error {
 	if err := a.CheckCode(ctx, userID, code); err != nil {
 		return err
 	}
+	slog.Info("second step enabled", "user", userID)
 
 	return a.EndOthers(ctx, userID, keep)
 }
@@ -148,7 +149,12 @@ func (a Auth) CheckCode(ctx context.Context, userID, code string) error {
 
 // DisableTOTP turns the second step off without asking for anything.
 func (a Auth) DisableTOTP(ctx context.Context, userID string) error {
-	return a.store.DeleteTOTP(ctx, userID)
+	if err := a.store.DeleteTOTP(ctx, userID); err != nil {
+		return err
+	}
+	slog.Info("second step disabled", "user", userID)
+
+	return nil
 }
 
 // UnlockTOTP ends the block after wrong codes.

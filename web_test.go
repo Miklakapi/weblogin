@@ -221,7 +221,7 @@ func TestTurnTheCodeOnAndOff(t *testing.T) {
 	b.expect(http.StatusConflict, "POST", "/api/totp/enable", `{"code":"123456"}`)
 
 	var key struct{ Secret, QR string }
-	_, answer := b.do("POST", "/api/totp", `{"username":"kacper"}`)
+	_, answer := b.do("POST", "/api/totp", goodLogin)
 	if err := json.Unmarshal([]byte(answer), &key); err != nil || !strings.HasPrefix(key.QR, "data:image/png;base64,") {
 		t.Fatalf("new secret: %s, %v", answer, err)
 	}
@@ -231,12 +231,19 @@ func TestTurnTheCodeOnAndOff(t *testing.T) {
 	if _, answer := b.do("GET", "/api/totp", ""); answer != "{\"enabled\":true}\n" {
 		t.Errorf("after enable: %s", answer)
 	}
-	b.expect(http.StatusConflict, "POST", "/api/totp", `{}`)
+	b.expect(http.StatusConflict, "POST", "/api/totp", goodLogin)
 	b.expect(http.StatusNoContent, "DELETE", "/api/totp", `{"username":"kacper","password":"secret"}`)
 
 	if _, answer := b.do("GET", "/api/totp", ""); answer != "{\"enabled\":false}\n" {
 		t.Errorf("after disable: %s", answer)
 	}
+}
+
+func TestNewSecretNeedsThePassword(t *testing.T) {
+	b := newBrowser(t, newServer(t))
+	b.expect(http.StatusNoContent, "POST", "/api/login", goodLogin)
+
+	b.expect(http.StatusBadRequest, "POST", "/api/totp", `{"username":"kacper","password":"guess"}`)
 }
 
 func TestDisableNeedsTheCodeOrThePassword(t *testing.T) {

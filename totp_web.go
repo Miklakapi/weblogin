@@ -34,10 +34,15 @@ func (web Web) totpState(w http.ResponseWriter, r *http.Request, current Session
 	json.NewEncoder(w).Encode(map[string]bool{"enabled": enabled})
 }
 
-// newTOTP answers with the secret, to scan or to type into the authenticator.
+// newTOTP answers with the secret, to scan or to type into the authenticator. It
+// wants the password, so a session alone cannot lock the user out.
 func (web Web) newTOTP(w http.ResponseWriter, r *http.Request, current Session) {
 	given, ok := credentialsOf(w, r)
 	if !ok {
+		return
+	}
+
+	if !web.verifyOwner(w, r, current, given) {
 		return
 	}
 
@@ -86,14 +91,19 @@ func (web Web) disableTOTP(w http.ResponseWriter, r *http.Request, current Sessi
 			return web.auth.CheckCode(r.Context(), current.UserID, given.Code)
 		})
 	} else {
-		passed = web.Verify(w, r, http.StatusBadRequest, func() (bool, error) {
-			userID, ok, err := web.auth.accounts.Check(r.Context(), given.Username, given.Password)
-			return ok && userID == current.UserID, err
-		})
+		passed = web.verifyOwner(w, r, current, given)
 	}
 	if passed {
 		done(w, web.auth.DisableTOTP(r.Context(), current.UserID))
 	}
+}
+
+// verifyOwner checks that the password is of who is logged in.
+func (web Web) verifyOwner(w http.ResponseWriter, r *http.Request, current Session, given credentials) bool {
+	return web.Verify(w, r, http.StatusBadRequest, func() (bool, error) {
+		userID, ok, err := web.auth.accounts.Check(r.Context(), given.Username, given.Password)
+		return ok && userID == current.UserID, err
+	})
 }
 
 // secondStep asks who has it turned on for a code. When it does not pass, it
