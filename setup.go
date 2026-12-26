@@ -67,6 +67,9 @@ func (web Web) setUp(account FirstAccount) http.HandlerFunc {
 			return
 		}
 
-		web.Start(w, r, userID)
+		// Still on after a reset of the password, so a new one alone lets nobody in.
+		if web.secondStep(w, r, userID, "") {
+			web.Start(w, r, userID)
+		}
 	}
 }

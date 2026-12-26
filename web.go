@@ -83,6 +83,11 @@ func (web Web) Start(w http.ResponseWriter, r *http.Request, userID string) {
 // Verify runs a check of a password behind the guard. When it does not pass, it
 // answers itself, with the status given for a wrong one.
 func (web Web) Verify(w http.ResponseWriter, r *http.Request, wrong int, check func() (bool, error)) bool {
+	return web.guarded(w, r, wrong, "wrong username or password", check)
+}
+
+// guarded is Verify with the reason to give for a wrong one.
+func (web Web) guarded(w http.ResponseWriter, r *http.Request, wrong int, reason string, check func() (bool, error)) bool {
 	address := ClientAddress(r, web.proxies)
 
 	ok, blocked, err := web.guard.Try(address, check)
@@ -93,7 +98,7 @@ func (web Web) Verify(w http.ResponseWriter, r *http.Request, wrong int, check f
 		http.Error(w, fmt.Sprintf("too many failed logins, try again in %.0f minutes", math.Ceil(blocked.Minutes())), http.StatusTooManyRequests)
 	case !ok:
 		slog.Info("failed login", "address", address)
-		http.Error(w, "wrong username or password", wrong)
+		http.Error(w, reason, wrong)
 	}
 
 	return ok
@@ -110,12 +115,37 @@ func (web Web) logIn(w http.ResponseWriter, r *http.Request) {
 		userID, ok, err = web.auth.accounts.Check(r.Context(), given.Username, given.Password)
 		return ok, err
 	})
-	if passed {
+	if passed && web.secondStep(w, r, userID, given.Code) {
 		web.Start(w, r, userID)
 	}
 }
 
-type credentials struct{ Username, Password string }
+// secondStep asks who has it turned on for a code. When it does not pass, it
+// answers itself.
+func (web Web) secondStep(w http.ResponseWriter, r *http.Request, userID, code string) bool {
+	enabled, err := web.auth.TOTPEnabled(r.Context(), userID)
+	switch {
+	case err != nil:
+		refuse(w, err)
+		return false
+	case !enabled:
+		return true
+	case code == "":
+		refuse(w, ErrCodeRequired)
+		return false
+	}
+
+	return web.guarded(w, r, http.StatusUnauthorized, ErrWrongCode.Error(), func() (bool, error) {
+		err := web.auth.CheckCode(r.Context(), userID, code)
+		if errors.Is(err, ErrWrongCode) {
+			return false, nil // Counted by the guard too.
+		}
+
+		return err == nil, err
+	})
+}
+
+type credentials struct{ Username, Password, Code string }
 
 // credentialsOf reads them from the request, and answers itself when it cannot.
 func credentialsOf(w http.ResponseWriter, r *http.Request) (given credentials, ok bool) {
@@ -213,8 +243,10 @@ func done(w http.ResponseWriter, err error) {
 // refuse answers with the reason when the client can do something about it.
 func refuse(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, ErrLoginRequired):
+	case errors.Is(err, ErrLoginRequired), errors.Is(err, ErrCodeRequired):
 		http.Error(w, err.Error(), http.StatusUnauthorized)
+	case errors.Is(err, ErrCodesBlocked):
+		http.Error(w, err.Error(), http.StatusTooManyRequests)
 	case errors.Is(err, ErrPasswordSet):
 		http.Error(w, err.Error(), http.StatusConflict)
 	case errors.Is(err, ErrPasswordTooShort), errors.Is(err, ErrPasswordTooLong):

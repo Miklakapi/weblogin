@@ -8,12 +8,17 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 const goodLogin = `{"username":"kacper","password":"secret"}`
 
 func newServer(t *testing.T) *httptest.Server {
-	web, err := NewWeb("app", New(newStore(t), accounts{"kacper": "secret"}, Lifetimes{}), Config{LoginAttempts: 2})
+	return serve(t, New(newStore(t), accounts{"kacper": "secret"}, Lifetimes{}))
+}
+
+func serve(t *testing.T, auth Auth) *httptest.Server {
+	web, err := NewWeb("app", auth, Config{LoginAttempts: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,4 +168,47 @@ func TestLogOutAnotherDevice(t *testing.T) {
 
 	laptop.expect(http.StatusNoContent, "GET", "/api/session", "")
 	phone.expect(http.StatusUnauthorized, "GET", "/api/session", "")
+}
+
+// serveWithCode turns the second step on, and tells the secret.
+func serveWithCode(t *testing.T) (*httptest.Server, string) {
+	auth := New(newStore(t), accounts{"kacper": "secret"}, Lifetimes{})
+	secret := newSecret(t, auth)
+	// With the code of the step before, so the current one is still unused.
+	if err := auth.EnableTOTP(t.Context(), "kacper", codeAt(t, secret, time.Now().Add(-codePeriod)), ""); err != nil {
+		t.Fatal(err)
+	}
+
+	return serve(t, auth), secret
+}
+
+func withCode(code string) string {
+	return `{"username":"kacper","password":"secret","code":"` + code + `"}`
+}
+
+func TestLogInWithACode(t *testing.T) {
+	server, secret := serveWithCode(t)
+	b := newBrowser(t, server)
+
+	// Asking for the code is not a wrong try.
+	for range 3 {
+		if status, answer := b.do("POST", "/api/login", goodLogin); status != http.StatusUnauthorized || answer != "code required\n" {
+			t.Fatalf("got %d %s", status, answer)
+		}
+	}
+	b.expect(http.StatusUnauthorized, "GET", "/api/session", "")
+
+	b.expect(http.StatusNoContent, "POST", "/api/login", withCode(codeAt(t, secret, time.Now())))
+	b.expect(http.StatusNoContent, "GET", "/api/session", "")
+}
+
+func TestWrongCodesBlockTheAddress(t *testing.T) {
+	server, secret := serveWithCode(t)
+	b := newBrowser(t, server)
+
+	if status, answer := b.do("POST", "/api/login", withCode("wrong")); status != http.StatusUnauthorized || answer != "wrong code\n" {
+		t.Errorf("got %d %s", status, answer)
+	}
+	b.expect(http.StatusTooManyRequests, "POST", "/api/login", withCode("wrong"))
+	b.expect(http.StatusTooManyRequests, "POST", "/api/login", withCode(codeAt(t, secret, time.Now())))
 }

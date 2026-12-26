@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 // newAccount is the only user of accounts, before the first visit.
@@ -43,4 +44,28 @@ func TestSetUp(t *testing.T) {
 	if !CheckPassword([]byte(users["kacper"]), "correct horse") {
 		t.Error("the password was not saved")
 	}
+}
+
+func TestNewPasswordStillNeedsTheCode(t *testing.T) {
+	users := accounts{"kacper": "hash"}
+	auth := New(newStore(t), users, Lifetimes{})
+	secret := newSecret(t, auth)
+	if err := auth.EnableTOTP(t.Context(), "kacper", codeAt(t, secret, time.Now()), ""); err != nil {
+		t.Fatal(err)
+	}
+	delete(users, "kacper") // The password is reset.
+
+	web, err := NewWeb("app", auth, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	web.Routes(mux)
+	web.SetUpRoutes(mux, newAccount{users})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	b := newBrowser(t, server)
+
+	b.expect(http.StatusUnauthorized, "POST", "/api/account", `{"password":"correct horse"}`)
+	b.expect(http.StatusUnauthorized, "GET", "/api/session", "")
 }

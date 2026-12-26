@@ -20,6 +20,7 @@ const (
 
 var (
 	ErrNoTOTP       = errors.New("no second step")
+	ErrCodeRequired = errors.New("code required")
 	ErrTOTPEnabled  = errors.New("the second step is already enabled")
 	ErrWrongCode    = errors.New("wrong code")
 	ErrCodesBlocked = errors.New("too many wrong codes, try again later")
