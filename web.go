@@ -120,31 +120,6 @@ func (web Web) logIn(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// secondStep asks who has it turned on for a code. When it does not pass, it
-// answers itself.
-func (web Web) secondStep(w http.ResponseWriter, r *http.Request, userID, code string) bool {
-	enabled, err := web.auth.TOTPEnabled(r.Context(), userID)
-	switch {
-	case err != nil:
-		refuse(w, err)
-		return false
-	case !enabled:
-		return true
-	case code == "":
-		refuse(w, ErrCodeRequired)
-		return false
-	}
-
-	return web.guarded(w, r, http.StatusUnauthorized, ErrWrongCode.Error(), func() (bool, error) {
-		err := web.auth.CheckCode(r.Context(), userID, code)
-		if errors.Is(err, ErrWrongCode) {
-			return false, nil // Counted by the guard too.
-		}
-
-		return err == nil, err
-	})
-}
-
 type credentials struct{ Username, Password, Code string }
 
 // credentialsOf reads them from the request, and answers itself when it cannot.
@@ -247,7 +222,7 @@ func refuse(w http.ResponseWriter, err error) {
 		http.Error(w, err.Error(), http.StatusUnauthorized)
 	case errors.Is(err, ErrCodesBlocked):
 		http.Error(w, err.Error(), http.StatusTooManyRequests)
-	case errors.Is(err, ErrPasswordSet):
+	case errors.Is(err, ErrPasswordSet), errors.Is(err, ErrTOTPEnabled), errors.Is(err, ErrNoTOTP):
 		http.Error(w, err.Error(), http.StatusConflict)
 	case errors.Is(err, ErrPasswordTooShort), errors.Is(err, ErrPasswordTooLong):
 		http.Error(w, err.Error(), http.StatusBadRequest)

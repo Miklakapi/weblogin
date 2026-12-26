@@ -26,6 +26,7 @@ func serve(t *testing.T, auth Auth) *httptest.Server {
 	mux := http.NewServeMux()
 	web.Routes(mux)
 	web.DeviceRoutes(mux)
+	web.TOTPRoutes(mux)
 
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
@@ -211,4 +212,38 @@ func TestWrongCodesBlockTheAddress(t *testing.T) {
 	}
 	b.expect(http.StatusTooManyRequests, "POST", "/api/login", withCode("wrong"))
 	b.expect(http.StatusTooManyRequests, "POST", "/api/login", withCode(codeAt(t, secret, time.Now())))
+}
+
+func TestTurnTheCodeOnAndOff(t *testing.T) {
+	b := newBrowser(t, newServer(t))
+	b.expect(http.StatusUnauthorized, "GET", "/api/totp", "")
+	b.expect(http.StatusNoContent, "POST", "/api/login", goodLogin)
+	b.expect(http.StatusConflict, "POST", "/api/totp/enable", `{"code":"123456"}`)
+
+	var key struct{ Secret, QR string }
+	_, answer := b.do("POST", "/api/totp", `{"username":"kacper"}`)
+	if err := json.Unmarshal([]byte(answer), &key); err != nil || !strings.HasPrefix(key.QR, "data:image/png;base64,") {
+		t.Fatalf("new secret: %s, %v", answer, err)
+	}
+	b.expect(http.StatusBadRequest, "POST", "/api/totp/enable", `{"code":"wrong"}`)
+	b.expect(http.StatusNoContent, "POST", "/api/totp/enable", `{"code":"`+codeAt(t, key.Secret, time.Now())+`"}`)
+
+	if _, answer := b.do("GET", "/api/totp", ""); answer != "{\"enabled\":true}\n" {
+		t.Errorf("after enable: %s", answer)
+	}
+	b.expect(http.StatusConflict, "POST", "/api/totp", `{}`)
+	b.expect(http.StatusNoContent, "DELETE", "/api/totp", `{"username":"kacper","password":"secret"}`)
+
+	if _, answer := b.do("GET", "/api/totp", ""); answer != "{\"enabled\":false}\n" {
+		t.Errorf("after disable: %s", answer)
+	}
+}
+
+func TestDisableNeedsTheCodeOrThePassword(t *testing.T) {
+	server, secret := serveWithCode(t)
+	b := newBrowser(t, server)
+	b.expect(http.StatusNoContent, "POST", "/api/login", withCode(codeAt(t, secret, time.Now())))
+
+	b.expect(http.StatusBadRequest, "DELETE", "/api/totp", `{"username":"kacper","password":"guess"}`)
+	b.expect(http.StatusNoContent, "DELETE", "/api/totp", `{"code":"`+codeAt(t, secret, time.Now().Add(codePeriod))+`"}`)
 }
