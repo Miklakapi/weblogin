@@ -27,8 +27,11 @@ type Session struct {
 	Expires   time.Time // Unless the tokens change before.
 }
 
-// Store keeps the sessions. NewSQLite gives one, other databases need their own.
+// Store keeps the sessions and the second steps. NewSQLite gives one, other
+// databases need their own.
 type Store interface {
+	TOTPStore
+
 	// Add saves a new session. It may remove the ones that have expired.
 	Add(ctx context.Context, session Session) error
 

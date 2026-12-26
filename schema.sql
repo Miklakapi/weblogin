@@ -13,3 +13,11 @@ CREATE TABLE IF NOT EXISTS weblogin_sessions (
 );
 
 CREATE INDEX IF NOT EXISTS weblogin_sessions_of_user ON weblogin_sessions (user_id);
+
+CREATE TABLE IF NOT EXISTS weblogin_totp (
+    user_id   TEXT    PRIMARY KEY,
+    secret    TEXT    NOT NULL,
+    last_step INTEGER NOT NULL DEFAULT 0,
+    attempts  INTEGER NOT NULL DEFAULT 0,
+    attempted INTEGER NOT NULL DEFAULT 0
+);

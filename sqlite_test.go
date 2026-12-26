@@ -150,3 +150,78 @@ func TestTableOfAnOlderVersionGetsTheNewColumn(t *testing.T) {
 		}
 	}
 }
+
+func newTOTP(t *testing.T) Store {
+	store := newStore(t)
+	if err := store.SetTOTP(t.Context(), "1", "secret"); err != nil {
+		t.Fatal(err)
+	}
+
+	return store
+}
+
+func totpOf(t *testing.T, store Store, userID string) TOTP {
+	totp, err := store.TOTP(t.Context(), userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return totp
+}
+
+func TestCodeWorksOnce(t *testing.T) {
+	store := newTOTP(t)
+	if totpOf(t, store, "1").Enabled() {
+		t.Error("enabled before the first code")
+	}
+
+	for _, use := range []struct {
+		step int64
+		want bool
+	}{{10, true}, {10, false}, {9, false}, {11, true}} {
+		if used, err := store.UseCode(t.Context(), "1", use.step); err != nil || used != use.want {
+			t.Errorf("step %d: used = %v, %v", use.step, used, err)
+		}
+	}
+
+	if !totpOf(t, store, "1").Enabled() {
+		t.Error("not enabled")
+	}
+}
+
+func TestAttemptsAreLimited(t *testing.T) {
+	store := newTOTP(t)
+	count := func(at time.Time, want int) {
+		t.Helper()
+		if got, err := store.CountAttempt(t.Context(), "1", 2, at, at.Add(-time.Hour)); err != nil || got != want {
+			t.Errorf("attempt = %d, %v, want %d", got, err, want)
+		}
+	}
+
+	count(now, 1)
+	count(now, 2)
+	count(now.Add(time.Minute), 0)
+	count(now.Add(time.Hour), 1) // A refused try does not make the block longer.
+	count(now.Add(time.Hour), 2)
+
+	store.ForgetAttempts(t.Context(), "1")
+	count(now.Add(time.Hour), 1)
+
+	store.UseCode(t.Context(), "1", 1)
+	count(now.Add(time.Hour), 1)
+}
+
+func TestNewSecretStartsAgain(t *testing.T) {
+	store := newTOTP(t)
+	store.UseCode(t.Context(), "1", 10)
+	store.SetTOTP(t.Context(), "1", "another")
+
+	if got := totpOf(t, store, "1"); got.Secret != "another" || got.Enabled() {
+		t.Errorf("got %+v", got)
+	}
+
+	store.DeleteTOTP(t.Context(), "1")
+	if _, err := store.TOTP(t.Context(), "1"); !errors.Is(err, ErrNoTOTP) {
+		t.Errorf("after delete: %v", err)
+	}
+}

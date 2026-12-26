@@ -14,7 +14,7 @@ var schema string
 
 const selectSessions = `SELECT id, user_id, stamp, access, refresh, previous, address, user_agent, created, refreshed, expires FROM weblogin_sessions `
 
-// SQLite keeps the sessions in the database of the application.
+// SQLite keeps the sessions and the second steps in the database of the application.
 type SQLite struct {
 	db *sql.DB
 }
@@ -108,6 +108,60 @@ func (s SQLite) Delete(ctx context.Context, userID, id string) error {
 
 func (s SQLite) DeleteAll(ctx context.Context, userID, keep string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM weblogin_sessions WHERE user_id = ? AND id != ?`, userID, keep)
+	return err
+}
+
+func (s SQLite) SetTOTP(ctx context.Context, userID, secret string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO weblogin_totp (user_id, secret) VALUES (?, ?)`, userID, secret)
+	return err
+}
+
+func (s SQLite) TOTP(ctx context.Context, userID string) (TOTP, error) {
+	totp := TOTP{UserID: userID}
+	var attempted int64
+
+	err := s.db.QueryRowContext(ctx, `SELECT secret, last_step, attempts, attempted FROM weblogin_totp WHERE user_id = ?`, userID).
+		Scan(&totp.Secret, &totp.LastStep, &totp.Attempts, &attempted)
+	if errors.Is(err, sql.ErrNoRows) {
+		return TOTP{}, ErrNoTOTP
+	}
+	totp.Attempted = time.Unix(attempted, 0)
+
+	return totp, err
+}
+
+func (s SQLite) CountAttempt(ctx context.Context, userID string, limit int, now, since time.Time) (int, error) {
+	var attempt int
+
+	err := s.db.QueryRowContext(ctx, `
+		UPDATE weblogin_totp SET attempts = CASE WHEN attempted <= ?1 THEN 1 ELSE attempts + 1 END, attempted = ?2
+		WHERE user_id = ?3 AND (attempts < ?4 OR attempted <= ?1)
+		RETURNING attempts`,
+		since.Unix(), now.Unix(), userID, limit).Scan(&attempt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+
+	return attempt, err
+}
+
+func (s SQLite) ForgetAttempts(ctx context.Context, userID string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE weblogin_totp SET attempts = 0 WHERE user_id = ?`, userID)
+	return err
+}
+
+func (s SQLite) UseCode(ctx context.Context, userID string, step int64) (bool, error) {
+	result, err := s.db.ExecContext(ctx, `UPDATE weblogin_totp SET last_step = ?1, attempts = 0 WHERE user_id = ?2 AND last_step < ?1`, step, userID)
+	if err != nil {
+		return false, err
+	}
+
+	changed, err := result.RowsAffected()
+	return changed == 1, err
+}
+
+func (s SQLite) DeleteTOTP(ctx context.Context, userID string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM weblogin_totp WHERE user_id = ?`, userID)
 	return err
 }
 
