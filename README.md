@@ -5,7 +5,7 @@
 ![version](https://img.shields.io/github/v/tag/Miklakapi/weblogin)
 
 The login of a web application in Go: access and refresh tokens in cookies, sessions that can be
-ended at once, and a block after wrong passwords.
+ended at once, a block after wrong passwords, and optional two-step login with codes (TOTP).
 
 ## Installation
 
@@ -91,6 +91,10 @@ await fetch('api/login', { method: 'POST', body: JSON.stringify({ username, pass
 | `DeviceRoutes`| `GET /api/sessions`         | Devices that are logged in                     |
 |               | `DELETE /api/sessions/{id}` | Logs out one of them                           |
 |               | `DELETE /api/sessions`      | Logs out all but the current one               |
+| `TOTPRoutes`  | `GET /api/totp`             | `{"enabled": false}`                           |
+|               | `POST /api/totp`            | `{"username": "", "password": ""}`, new secret |
+|               | `POST /api/totp/enable`     | `{"code": ""}`, logs out other devices         |
+|               | `DELETE /api/totp`          | `{"code": ""}` or the username and password    |
 | `SetUpRoutes` | `GET /api/account`          | `{"ready": false}` while there is no password  |
 |               | `POST /api/account`         | `{"password": ""}`, only while there is none   |
 
@@ -102,6 +106,26 @@ For a change of password there are also:
 - `web.Verify` checks the old password behind the block,
 - `weblogin.HashPassword` hashes the new one,
 - `web.Start` logs the browser in again, as the change has ended every session.
+
+## Two-step login
+
+Add `web.TOTPRoutes(mux)`, and each user can turn it on for themselves:
+
+1. `POST /api/totp` answers with `{"secret": "", "qr": ""}` for an authenticator app. `qr` is a
+   `data:` image, so a Content Security Policy needs `img-src 'self' data:`.
+2. `POST /api/totp/enable` with the first code turns it on.
+
+From then on `POST /api/login` with a good password answers 401 `code required`. The page asks for
+the code and sends `{"username": "", "password": "", "code": ""}`. The same answer comes from
+`POST /api/account` when the password of an account with the second step on is set again.
+
+- A code works once.
+- 5 wrong codes block the codes of the user for an hour. This cannot be configured.
+- There are no recovery codes. For a lost phone let the application call `auth.DisableTOTP`, for
+  example from a command-line flag or for an administrator. `auth.UnlockTOTP` only ends the block.
+  A reset of the password leaves the second step on.
+- The database keeps the secrets as they are, so only the application may read it.
+- When you delete an account, call `auth.DisableTOTP` for it.
 
 ## Sessions
 
